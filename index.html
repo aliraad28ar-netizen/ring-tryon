@@ -378,6 +378,7 @@ function handle(lm,wl,hv,t){
   const s=rS*sizeMul;
   M.compose(PV.set(P.pos[0],P.pos[1],0),qS,SC.set(s,s,s));
   arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=true;
+  if(Q.has('debug'))window.__dbg={P,I,Wd,s,qS:qS.toArray(),arG,arS,arR,arCam,THREE,ringPose,render:()=>arR.render(arS,arCam)};
 }
 function resetTrack(){seen=false;handS=0;flipN=0;rS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false}
 // match the ring's brightness to the room the camera sees
