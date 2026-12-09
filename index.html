@@ -376,11 +376,15 @@ const un=(px,py,D,o)=>o.set((px-W/2)/FOC*D,-(py-H/2)/FOC*D,-D);
 
 // Position follows the picture almost raw (any lag shows as the ring sliding on the finger);
 // only the 3D shape and the turn of the ring are smoothed.
-const FI=Array.from({length:42},()=>new OneEuro(2.5,40,1)),FW=Array.from({length:63},()=>new OneEuro(1.5,30,1));
+const FI=Array.from({length:42},()=>new OneEuro(.8,8,1)),FW=Array.from({length:63},()=>new OneEuro(1,10,1));
+// separate damping for each part of the ring's pose, by how fast it really changes:
+// finger direction follows quickly, the stone's roll around the finger slowly, size slower still, hand size hardly at all
+const FY=[0,1,2].map(()=>new OneEuro(1.2,1.5,1)),FZ=[0,1,2].map(()=>new OneEuro(.4,.8,1)),FS=new OneEuro(.4,1.5,1),FK=new OneEuro(.1,0,1);
+function resetPose(){FY.forEach(f=>f.reset());FZ.forEach(f=>f.reset());FS.reset()}
 const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3(),PV=new THREE.Vector3();
 const qT=new THREE.Quaternion(),qS=new THREE.Quaternion(),OA=new THREE.Vector3(),OB=new THREE.Vector3(),OD=new THREE.Vector3();
 const DIG=[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]],DK=[.55,.5,.5,.48,.43];
-let seen=false,lastSeen=0,handS=0,flipN=0,sS=0,hid=false;
+let seen=false,lastSeen=0,handS=0,flipN=0,hid=false;
 function handle(lm,wl,hv,t){
   if(!lm||!wl){if(seen&&t-lastSeen>350){resetTrack();hint('دستت رو جلوی دوربین بگیر')}return}
   if(!seen){seen=true;hint('')}
@@ -389,13 +393,12 @@ function handle(lm,wl,hv,t){
   const Wd=wl.map((p,i)=>({x:FW[i*3].f(p.x,t),y:FW[i*3+1].f(p.y,t),z:FW[i*3+2].f(p.z,t)}));
   // left/right hand: decide once, change only after a dozen confident frames say otherwise
   const hs=hv>=0?1:-1;
-  if(!handS)handS=hs;else if(hs!==handS&&Math.abs(hv)>.8){if(++flipN>12){handS=hs;flipN=0}}else flipN=0;
+  if(!handS)handS=hs;else if(hs!==handS&&Math.abs(hv)>.8){if(++flipN>12){handS=hs;flipN=0;resetPose()}}else flipN=0;
   const F=FINGERS[fingerIdx],P=ringPose(I,Wd,F.j,handS,1,W,H);
-  sS=sS&&arG.visible?sS*.85+P.s*.15:P.s;                 // pixels per metre at the ring
-  const D=FOC/sS,rm=F.k*P.kn*sizeMul;                    // distance to the ring and finger radius, metres
-  VX.fromArray(P.x);VY.fromArray(P.y);VZ.fromArray(P.z);M.makeBasis(VX,VY,VZ);qT.setFromRotationMatrix(M);
-  // small wobbles are damped, real turns of the hand are followed at once
-  if(!arG.visible)qS.copy(qT);else qS.slerp(qT,Math.min(1,.35+qS.angleTo(qT)*3));
+  const sm=Math.exp(FS.f(Math.log(P.s),t)),kn=FK.f(P.kn,t);   // pixels per metre at the ring; hand size
+  const D=FOC/sm,rm=F.k*kn*sizeMul;                      // distance to the ring and finger radius, metres
+  const yv=nrm(P.y.map((v,i)=>FY[i].f(v,t)));let zv=P.z.map((v,i)=>FZ[i].f(v,t));zv=nrm(sub(zv,mul(yv,dot(zv,yv))));
+  VX.fromArray(crs(yv,zv));VY.fromArray(yv);VZ.fromArray(zv);M.makeBasis(VX,VY,VZ);qS.setFromRotationMatrix(M);
   M.compose(un(P.pos[0]+W/2,H/2-P.pos[1],D,PV),qS,SC.set(rm,rm,rm));
   // hand seen edge-on with the ring's finger tucked behind the others: in real life it is out of sight
   const sel=F.j[0],front=Math.min(...[5,9,13,17].filter(i=>i!==sel).map(i=>Wd[i].z)),behind=(Wd[sel].z-front)/P.kn;
@@ -414,7 +417,7 @@ function handle(lm,wl,hv,t){
   }
   if(Q.has('debug'))window.__dbg={P,I,Wd,D,rm,qS:qS.toArray(),arG,arS,arR,arCam,THREE,ringPose,render:()=>arR.render(arS,arCam)};
 }
-function resetTrack(){seen=false;handS=0;flipN=0;sS=0;hid=false;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
+function resetTrack(){seen=false;handS=0;flipN=0;hid=false;resetPose();FK.reset();FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
 // match the ring's brightness to the room the camera sees
 const lc=document.createElement('canvas');lc.width=lc.height=12;const lx=lc.getContext('2d',{willReadFrequently:true});
 let lum=.4,fc=0;
@@ -489,7 +492,7 @@ $('#flip').onclick=async()=>{
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('.rc');if(b){ringIdx=+b.dataset.i;renderChips();setPreview();setARRing();return}
-  const f=e.target.closest('[data-f]');if(f){fingerIdx=+f.dataset.f;renderFingers();if(arG)arG.visible=false}
+  const f=e.target.closest('[data-f]');if(f){fingerIdx=+f.dataset.f;renderFingers();resetPose();if(arG)arG.visible=false}
 });
 $('#sp').onclick=()=>{sizeMul=Math.min(1.35,sizeMul+.05)};
 $('#sm').onclick=()=>{sizeMul=Math.max(.75,sizeMul-.05)};
