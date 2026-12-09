@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>پرو مجازی انگشتر</title>
+<meta name="theme-color" content="#0e0c0a">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+<style>
+:root{--bg:#0e0c0a;--ink:#f6f0e7;--mute:#b6aa98;--gold:#dcb66f;--line:rgba(246,240,231,.14);--glass:rgba(18,15,12,.62);color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 Vazirmatn,Tahoma,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* intro */
+#intro{position:fixed;inset:0;display:grid;grid-template-rows:minmax(0,1fr) auto;background:radial-gradient(120% 70% at 50% 28%,#2c221a 0%,#120f0c 55%,#0b0908 100%);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.pic{position:relative;min-height:240px}
+.pic canvas{position:absolute;inset:0;width:100%;height:100%}
+.floor{position:absolute;left:50%;bottom:9%;width:min(56vw,300px);height:34px;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(0,0,0,.75),transparent);filter:blur(5px)}
+.copy{width:min(100%,560px);margin:0 auto;padding:6px 22px 24px;text-align:center}
+h1{font-size:clamp(28px,7vw,42px);line-height:1.15;font-weight:800;text-wrap:balance}
+.lead{color:var(--mute);margin:12px auto 18px;max-width:34em}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+.rc{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding-block:6px;padding-inline:8px 14px;border-radius:999px;background:var(--glass);border:1px solid var(--line);font-size:14px;white-space:nowrap;transition:border-color .2s,background .2s}
+.rc.on{border-color:var(--gold);background:rgba(220,182,111,.18)}
+.sw{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 2px 6px rgba(0,0,0,.45);flex:none}
+.cta{display:block;width:100%;min-height:54px;border-radius:16px;background:linear-gradient(180deg,#f0d394,#c99a4a);color:#1b130a;font-weight:800;font-size:18px;box-shadow:0 10px 30px rgba(201,154,74,.25)}
+.cta:active{transform:scale(.98)}
+.note{color:var(--mute);font-size:13px;margin-top:10px}
+#st{color:var(--gold);min-height:1.6em}
+</style>
+</head>
+<body>
+
+<section id="intro">
+  <div class="pic"><canvas id="pv"></canvas><div class="floor"></div></div>
+  <div class="copy">
+    <h1>انگشتر رو روی دست خودت ببین</h1>
+    <p class="lead">دوربین باز می‌شه؛ پشت دستت رو نشون بده تا انگشتر روی انگشتت بشینه و با چرخیدن دستت، همراهش بچرخه.</p>
+    <div class="chips" id="introRings"></div>
+    <button class="cta" id="go">باز کردن دوربین</button>
+    <p class="note" id="st">در حال آماده‌سازی…</p>
+    <p class="note">تصویر دوربین فقط روی همین دستگاه پردازش می‌شه و جایی فرستاده نمی‌شه. انگشترهای این صفحه نمونه‌اند.</p>
+  </div>
+</section>
+
+<style>
+#cam{position:fixed;inset:0;background:#000;overflow:hidden}
+#stage{position:absolute;inset:0}
+#stage.mirror{transform:scaleX(-1)}
+#stage>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#bg{opacity:0}
+#stage.live #bg{opacity:1}
+.top{position:absolute;inset-inline:0;top:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) 14px 0}
+.ib{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);flex:none}
+.ib svg{width:22px;height:22px}
+.hint{font-size:14px;padding:9px 16px;border-radius:999px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);text-align:center;transition:opacity .3s}
+.hint.off{opacity:0}
+.panel{position:absolute;inset-inline:0;bottom:0;padding:44px 0 calc(env(safe-area-inset-bottom) + 14px);background:linear-gradient(180deg,transparent,rgba(0,0,0,.72) 45%)}
+.rings{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 14px;scrollbar-width:none;justify-content:safe center}
+.rings::-webkit-scrollbar{display:none}
+.rings .rc{scroll-snap-align:center;flex:none}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:12px auto 0;width:min(calc(100% - 28px),460px);padding:4px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
+.seg button{min-height:40px;border-radius:10px;font-size:14px;color:var(--mute)}
+.seg button.on{background:var(--ink);color:#15110c;font-weight:700}
+.acts{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin:14px auto 0;width:min(calc(100% - 28px),460px)}
+.size{display:flex;align-items:center;gap:2px;justify-self:start;background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:2px}
+.size button{width:44px;height:40px;font-size:22px;line-height:1}
+.size span{font-size:13px;color:var(--mute)}
+#snap{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.2);display:grid;place-items:center}
+#snap::after{content:"";width:52px;height:52px;border-radius:50%;background:#fff;transition:transform .15s}
+#snap:active::after{transform:scale(.88)}
+</style>
+<section id="cam" hidden>
+  <div id="stage"><video id="video" playsinline muted autoplay></video><canvas id="bg"></canvas><canvas id="gl"></canvas></div>
+  <div class="top">
+    <button class="ib" id="close" aria-label="بستن"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="hint" id="hint">دستت رو جلوی دوربین بگیر</div>
+    <button class="ib" id="flip" aria-label="عوض کردن دوربین" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/></svg></button>
+  </div>
+  <div class="panel">
+    <div class="rings" id="camRings"></div>
+    <div class="seg" id="fingers"></div>
+    <div class="acts">
+      <div class="size"><button id="sp" aria-label="بزرگ‌تر">+</button><span>سایز</span><button id="sm" aria-label="کوچک‌تر">−</button></div>
+      <button id="snap" aria-label="گرفتن عکس"></button>
+      <div></div>
+    </div>
+  </div>
+</section>
+
+<style>
+#shot{position:fixed;inset:0;background:rgba(0,0,0,.86);display:grid;place-items:center;padding:20px;z-index:5}
+.sheet{width:min(100%,440px);display:grid;gap:12px}
+.sheet img{width:100%;max-height:66vh;object-fit:contain;border-radius:18px;background:#000}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row .cta{grid-column:1/-1}
+.ghost{min-height:50px;border-radius:14px;border:1px solid var(--line);background:var(--glass)}
+</style>
+<div id="shot" hidden>
+  <div class="sheet">
+    <img id="shotImg" alt="عکس انگشتر روی دست">
+    <div class="row">
+      <button class="cta" id="save">ذخیرهٔ عکس</button>
+      <button class="ghost" id="share" hidden>فرستادن</button>
+      <button class="ghost" id="shotX">بستن</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script defer src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+<script type="module">
+import * as THREE from 'three';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+const $=s=>document.querySelector(s);
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4';
+const Q=new URLSearchParams(location.search);
+const TEST=Q.has('test');
+const RINGS=[
+  {name:'عقیق مردانه',metal:0xdfe1e6,sw:'radial-gradient(circle at 35% 30%,#ff8a6a,#a3121b 55%,#4a0508)',band:{w:.5,t:.22},head:'agate'},
+  {name:'تک‌نگین با هاله',metal:0xeaeaef,sw:'radial-gradient(circle at 35% 30%,#fff,#cfd6e6 50%,#8e97aa)',band:{w:.3,t:.18},head:'halo'},
+  {name:'ردیف‌نگین رزگلد',metal:0xf1ad91,sw:'linear-gradient(135deg,#ffe1d4,#c98268 55%,#ffd2bf)',band:{w:.36,t:.18},head:'row'}
+];
+const FINGERS=[{n:'اشاره',j:[5,6],r:.0090},{n:'وسط',j:[9,10],r:.0093},{n:'حلقه',j:[13,14],r:.0087},{n:'کوچک',j:[17,18],r:.0078}];
+let ringIdx=0,fingerIdx=2,sizeMul=1;
+
+/*POSE*/
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=a=>Math.hypot(a[0],a[1],a[2]);
+const nrm=a=>{const l=len(a)||1;return [a[0]/l,a[1]/l,a[2]/l]};
+// L: 21 MediaPipe landmarks (normalized). Output in renderer space: pixels, Y up, Z toward camera.
+// y = along the finger, z = back-of-hand side (where the stone sits), x = y × z.
+function ringPose(L,joints,sign,W,H,along){
+  along=along||.4;
+  const p=i=>[(L[i].x-.5)*W,-(L[i].y-.5)*H,-L[i].z*W];
+  const a=p(joints[0]),b=p(joints[1]);
+  const y=nrm(sub(b,a));
+  let l=sub(p(5),p(17));l=nrm(sub(l,mul(y,dot(l,y))));
+  const z=mul(nrm(crs(y,l)),sign);
+  const x=crs(y,z);
+  const pos=add(a,mul(sub(b,a),along));
+  const ppm=Math.max(len(sub(p(5),p(17)))/.06,len(sub(p(0),p(9)))/.1);
+  return {pos,x,y,z,ppm};
+}
+/*/POSE*/
+
+/*SYNTH*/
+// A right hand, palm toward the camera, in image coords (mm; x right, y up, z away from camera).
+const BASE=[[0,0,0],[25,20,-6],[44,40,-16],[55,60,-22],[62,78,-24],[28,90,0],[32,128,-2],[34,152,-6],[35,172,-10],[8,95,0],[8,138,-2],[8,166,-6],[8,190,-10],[-12,90,0],[-15,128,-2],[-17,153,-6],[-18,174,-10],[-30,80,0],[-35,106,-2],[-38,124,-5],[-40,140,-8]];
+function synth(th,tilt,W,H,mirrorX){
+  const s=3.2,cx=W*.5,cy=H*.6;
+  return BASE.map(([x,y,z])=>{
+    if(mirrorX)x=-x;
+    y-=95;
+    const X=x*Math.cos(th)+z*Math.sin(th),Z=-x*Math.sin(th)+z*Math.cos(th);
+    const Y2=y*Math.cos(tilt)-Z*Math.sin(tilt),Z2=y*Math.sin(tilt)+Z*Math.cos(tilt);
+    return {x:(cx+X*s)/W,y:(cy-Y2*s)/H,z:Z2*s/W};
+  });
+}
+/*/SYNTH*/
+
+class OneEuro{
+  constructor(mc,b,dc){this.mc=mc;this.b=b;this.dc=dc;this.reset()}
+  reset(){this.x=null;this.dx=0;this.t=0}
+  a(c,dt){const tau=1/(2*Math.PI*c);return 1/(1+tau/dt)}
+  f(v,t){
+    if(this.x===null){this.x=v;this.t=t;return v}
+    const dt=Math.max(.001,(t-this.t)/1000);this.t=t;
+    const d=(v-this.x)/dt;this.dx+=this.a(this.dc,dt)*(d-this.dx);
+    this.x+=this.a(this.mc+this.b*Math.abs(this.dx),dt)*(v-this.x);return this.x;
+  }
+}
+
+/* ---------- ring geometry (unit = finger radius) ---------- */
+const UP=new THREE.Vector3(0,1,0);
+const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
+function metal(c){return new THREE.MeshPhysicalMaterial({color:c,metalness:1,roughness:.16,clearcoat:.35,clearcoatRoughness:.08,envMapIntensity:1.35,side:THREE.DoubleSide})}
+function gemM(){return new THREE.MeshPhysicalMaterial({color:0xffffff,metalness:1,roughness:.03,flatShading:true,iridescence:1,iridescenceIOR:1.4,iridescenceThicknessRange:[150,650],envMapIntensity:2.6})}
+function agateM(){
+  const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d'),im=x.createImageData(256,256),d=im.data;
+  for(let j=0;j<256;j++)for(let i=0;i<256;i++){
+    const u=i/256*Math.PI*2,w=j+9*Math.sin(u*3+j*.03)+5*Math.sin(u*7+1.1);
+    const b=Math.min(1,Math.max(0,(Math.sin(w*.21)+.6*Math.sin(w*.067+1.3)+1.6)/3.2));
+    const k=(j*256+i)*4;d[k]=95+150*b;d[k+1]=8+70*b*b;d[k+2]=12+40*b*b;d[k+3]=255;
+  }
+  x.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;
+  return new THREE.MeshPhysicalMaterial({map:t,roughness:.07,metalness:0,clearcoat:1,clearcoatRoughness:.02,ior:1.54,envMapIntensity:1.4});
+}
+function band(w,t,mat){
+  const pts=[],N=56;
+  for(let i=0;i<=N;i++){const a=i/N*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
+    pts.push(new THREE.Vector2(1+t/2+t/2*Math.sign(c)*Math.abs(c)**(c>0?.7:.35),w/2*Math.sign(s)*Math.abs(s)**.5))}
+  return new THREE.Mesh(new THREE.LatheGeometry(pts,128),mat);
+}
+function stone(g,mat){
+  const s=new THREE.Group(),ch=.32*g,ph=.86*g;
+  const cr=new THREE.Mesh(new THREE.CylinderGeometry(.56*g,g,ch,16),mat);cr.position.y=ch/2;
+  const pv=new THREE.Mesh(new THREE.ConeGeometry(g,ph,16),mat);pv.rotation.x=Math.PI;pv.position.y=-ph/2;
+  s.add(cr,pv);return s;
+}
+function rod(a,b,r0,r1,mat){
+  const d=new THREE.Vector3().subVectors(b,a),L=d.length();
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,L,10),mat);
+  m.position.copy(a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(UP,d.normalize());return m;
+}
+function ball(p,r,mat){const m=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),mat);m.position.copy(p);return m}
+// something placed on the outer surface of the band, `ang` radians around the finger from the top
+function onBand(obj,ang,grp){const p=new THREE.Group();p.rotation.y=ang;p.add(obj);grp.add(p)}
+
+function agateHead(R,mm){
+  const g=new THREE.Group(),h=new THREE.Group(),ax=.62,az=.84,base=.16,dome=.34;
+  h.rotation.x=Math.PI/2;h.position.z=R-.04;g.add(h);
+  const gal=new THREE.Mesh(new THREE.CylinderGeometry(1,.42,base,56),mm);gal.scale.set(ax+.09,1,az+.09);gal.position.y=base/2;h.add(gal);
+  const wall=new THREE.Mesh(new THREE.CylinderGeometry(1,1,.1,64,1,true),mm);wall.scale.set(ax+.04,1,az+.04);wall.position.y=base+.05;h.add(wall);
+  const lip=new THREE.Mesh(new THREE.TorusGeometry(1,.05,10,96),mm);lip.scale.set(ax+.04,az+.04,1);lip.rotation.x=Math.PI/2;lip.position.y=base+.1;h.add(lip);
+  const st=new THREE.Mesh(new THREE.SphereGeometry(1,64,24,0,Math.PI*2,0,Math.PI/2),agateM());st.scale.set(ax,dome,az);st.position.y=base+.03;h.add(st);
+  for(let k=0;k<36;k++){const a=k/36*Math.PI*2;h.add(ball(V3(Math.cos(a)*(ax+.1),base+.015,Math.sin(a)*(az+.1)),.036,mm))}
+  for(const sd of[-1,1]){
+    const b1=ball(V3(0,0,R+.03),.075,mm);onBand(b1,sd*.72,g);
+    for(const e of[-1,1]){onBand(ball(V3(0,e*.12,R+.02),.05,mm),sd*.84,g)}
+    onBand(ball(V3(0,0,R+.015),.045,mm),sd*.95,g);
+    onBand(ball(V3(0,0,R+.01),.03,mm),sd*1.04,g);
+  }
+  return g;
+}
+function haloHead(R,mm,gm){
+  const g=new THREE.Group(),h=new THREE.Group(),c=.28,ch=.32*c,ph=.86*c,hr=c+.12,lift=ph*.75+.06;
+  h.rotation.x=Math.PI/2;h.position.z=R+lift;g.add(h);
+  h.add(stone(c,gm));
+  const seat=new THREE.Mesh(new THREE.TorusGeometry(hr,.065,10,64),mm);seat.rotation.x=Math.PI/2;seat.position.y=-.03;h.add(seat);
+  const cup=new THREE.Mesh(new THREE.CylinderGeometry(hr-.02,.11,lift,40,1,true),mm);cup.position.y=-.03-lift/2;h.add(cup);
+  for(let k=0;k<14;k++){const a=k/14*Math.PI*2,s=stone(.066,gm);s.position.set(Math.cos(a)*hr,.005,Math.sin(a)*hr);h.add(s);
+    const b=(k+.5)/14*Math.PI*2;h.add(ball(V3(Math.cos(b)*(hr+.06),.01,Math.sin(b)*(hr+.06)),.024,mm))}
+  for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,V=(r,y)=>V3(Math.cos(a)*r,y,Math.sin(a)*r);
+    const p1=V(c*1.03,-.01),p2=V(c*.86,ch*.85);h.add(rod(p1,p2,.05,.045,mm),ball(p2,.052,mm))}
+  for(const sd of[-1,1])for(let k=0;k<4;k++){
+    const s=stone(.058,gm);s.rotation.x=Math.PI/2;s.position.z=R+.01;onBand(s,sd*(.42+k*.12),g);
+    for(const e of[-1,1])onBand(ball(V3(0,e*.1,R+.02),.022,mm),sd*(.48+k*.12),g);
+  }
+  return g;
+}
+function rowHead(R,mm,gm){
+  const g=new THREE.Group(),c=.115,n=9,st=.21;
+  for(let k=0;k<n;k++){const s=stone(c,gm);s.rotation.x=Math.PI/2;s.position.z=R+.012;onBand(s,(k-(n-1)/2)*st,g)}
+  for(let k=0;k<=n;k++)for(const e of[-1,1])onBand(ball(V3(0,e*c*.62,R+.04),.034,mm),(k-n/2)*st,g);
+  return g;
+}
+function buildRing(def){
+  const g=new THREE.Group(),mm=metal(def.metal),gm=gemM(),R=1+def.band.t;
+  g.add(band(def.band.w,def.band.t,mm));
+  g.add(def.head==='agate'?agateHead(R,mm):def.head==='halo'?haloHead(R,mm,gm):rowHead(R,mm,gm));
+  g.traverse(o=>{if(o.isMesh)o.renderOrder=2});
+  return g;
+}
+function dispose(o){o.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.map&&m.material.map.dispose();m.material.dispose()}})}
+function makeRenderer(canvas,keep){
+  const r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,preserveDrawingBuffer:!!keep});
+  r.toneMapping=THREE.NeutralToneMapping;r.toneMappingExposure=1.05;r.setClearColor(0x000000,0);return r;
+}
+function envFor(r){const pm=new THREE.PMREMGenerator(r),t=pm.fromScene(new RoomEnvironment(),.04).texture;pm.dispose();return t}
+function light(s){const d=new THREE.DirectionalLight(0xffffff,1.6);d.position.set(.4,1,.8);s.add(d)}
+
+/* ---------- UI: chips ---------- */
+function chips(){return RINGS.map((r,i)=>`<button class="rc${i===ringIdx?' on':''}" data-i="${i}"><span class="sw" style="background:${r.sw}"></span>${r.name}</button>`).join('')}
+function renderChips(){$('#introRings').innerHTML=chips();$('#camRings').innerHTML=chips()}
+function renderFingers(){$('#fingers').innerHTML=FINGERS.map((f,i)=>`<button data-f="${i}" class="${i===fingerIdx?'on':''}">${f.n}</button>`).join('')}
+renderChips();renderFingers();
+const st=t=>{$('#st').textContent=t};
+let hintText=null;
+function hint(t){if(t===hintText)return;hintText=t;const h=$('#hint');if(t){h.textContent=t;h.classList.remove('off')}else h.classList.add('off')}
+
+/* ---------- intro preview ---------- */
+const pvR=makeRenderer($('#pv')),pvS=new THREE.Scene(),pvC=new THREE.PerspectiveCamera(28,1,.1,100),holder=new THREE.Group();
+pvS.environment=envFor(pvR);light(pvS);pvS.add(holder);pvC.position.set(0,1.6,9.6);pvC.lookAt(0,.15,0);
+let pvRing=null;
+function setPreview(){if(pvRing){holder.remove(pvRing);dispose(pvRing)}pvRing=buildRing(RINGS[ringIdx]);pvRing.rotation.x=-Math.PI/2;holder.add(pvRing)}
+setPreview();
+new ResizeObserver(()=>{const c=$('#pv'),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;pvR.setPixelRatio(Math.min(devicePixelRatio||1,2));pvR.setSize(w,h,false);pvC.aspect=w/h;pvC.updateProjectionMatrix()}).observe($('#pv'));
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let introOn=!TEST;
+(function spin(t){if(introOn){holder.rotation.y=still?.9:t*.00045+.9;pvR.render(pvS,pvC)}requestAnimationFrame(spin)})(0);
+
+/* ---------- AR ---------- */
+const video=$('#video'),bgC=$('#bg'),bgX=bgC.getContext('2d'),glC=$('#gl'),stage=$('#stage');
+let arR,arS,arCam,arG,arRing,shade,W=0,H=0;
+function setupAR(){
+  if(arR)return;
+  arR=makeRenderer(glC,true);arR.setPixelRatio((devicePixelRatio||1)>1?1.5:1);
+  arS=new THREE.Scene();arS.environment=envFor(arR);light(arS);
+  arCam=new THREE.OrthographicCamera(-1,1,1,-1,-4000,4000);
+  arG=new THREE.Group();arG.matrixAutoUpdate=false;arG.visible=false;arS.add(arG);
+  const occ=new THREE.Mesh(new THREE.CylinderGeometry(.965,.965,8,40),new THREE.MeshBasicMaterial({colorWrite:false}));occ.renderOrder=-1;arG.add(occ);
+  const sc=document.createElement('canvas');sc.width=4;sc.height=128;const sx=sc.getContext('2d'),gr=sx.createLinearGradient(0,0,0,128);
+  gr.addColorStop(0,'#000');gr.addColorStop(.5,'#fff');gr.addColorStop(1,'#000');sx.fillStyle=gr;sx.fillRect(0,0,4,128);
+  shade=new THREE.Mesh(new THREE.CylinderGeometry(1.006,1.006,1,48,1,true),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.45,alphaMap:new THREE.CanvasTexture(sc),depthWrite:false}));
+  shade.renderOrder=1;arG.add(shade);setARRing();
+}
+function setARRing(){if(!arG)return;if(arRing){arG.remove(arRing);dispose(arRing)}arRing=buildRing(RINGS[ringIdx]);arG.add(arRing);shade.scale.y=RINGS[ringIdx].band.w*2.6}
+function resize(w,h){W=w;H=h;bgC.width=w;bgC.height=h;arR.setSize(w,h,false);arCam.left=-w/2;arCam.right=w/2;arCam.top=h/2;arCam.bottom=-h/2;arCam.updateProjectionMatrix()}
+
+const FL=Array.from({length:63},()=>new OneEuro(1.2,18,1));
+const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3();
+let seen=false,lastSeen=0,vote=0,ppmS=0;
+function handle(lm,hv,t){
+  if(!lm){if(seen&&t-lastSeen>350){seen=false;arG.visible=false;FL.forEach(f=>f.reset());vote=0;ppmS=0;hint('دستت رو جلوی دوربین بگیر')}return}
+  if(!seen){seen=true;hint('')}
+  lastSeen=t;
+  const L=lm.map((p,i)=>({x:FL[i*3].f(p.x,t),y:FL[i*3+1].f(p.y,t),z:FL[i*3+2].f(p.z,t)}));
+  vote=vote===0?(hv>=0?1:-1):vote*.88+hv*.12;
+  const P=ringPose(L,FINGERS[fingerIdx].j,vote>=0?1:-1,W,H);
+  ppmS=ppmS?ppmS*.85+P.ppm*.15:P.ppm;
+  const s=FINGERS[fingerIdx].r*ppmS*sizeMul;
+  VX.fromArray(P.x);VY.fromArray(P.y);VZ.fromArray(P.z);
+  M.makeBasis(VX,VY,VZ).scale(SC.set(s,s,s)).setPosition(P.pos[0],P.pos[1],P.pos[2]);
+  arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=true;
+}
+function resetTrack(){seen=false;vote=0;ppmS=0;FL.forEach(f=>f.reset());if(arG)arG.visible=false}
+
+let hands=null,handsP=null;
+function initHands(){
+  if(handsP)return handsP;
+  handsP=(async()=>{
+    if(!window.Hands)throw new Error('nolib');
+    const h=new window.Hands({locateFile:f=>`${MP}/${f}`});
+    h.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5,selfieMode:false});
+    h.onResults(onResults);await h.initialize();hands=h;return h;
+  })();
+  handsP.catch(()=>{handsP=null});
+  return handsP;
+}
+function onResults(r){
+  const im=r.image,w=im.width||im.videoWidth,h=im.height||im.videoHeight;if(!w||!h)return;
+  if(w!==W||h!==H)resize(w,h);
+  bgX.drawImage(im,0,0,w,h);stage.classList.add('live');
+  const lm=r.multiHandLandmarks&&r.multiHandLandmarks[0],hd=r.multiHandedness&&r.multiHandedness[0];
+  // MediaPipe labels hands as if the picture were mirrored; we send the raw picture, so "Left" is a right hand.
+  handle(lm||null,hd?(hd.label==='Left'?1:-1)*(hd.score||1):0,performance.now());
+  arR.render(arS,arCam);
+}
+let gen=0,sending=false;
+function pump(g){
+  if(g!==gen)return;
+  if(!sending&&hands&&video.readyState>=2&&video.videoWidth){
+    sending=true;hands.send({image:video}).catch(e=>console.warn(e)).finally(()=>{sending=false;requestAnimationFrame(()=>pump(g))});
+  }else requestAnimationFrame(()=>pump(g));
+}
+
+let stream=null,facing='environment',mirror=false;
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+async function openCam(face){
+  stopCam();
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:face},width:{ideal:1280},height:{ideal:720}}});
+  video.srcObject=stream;await video.play();
+  const fm=stream.getVideoTracks()[0].getSettings().facingMode;
+  mirror=fm?fm!=='environment':true;facing=face;stage.classList.toggle('mirror',mirror);
+}
+function camErr(e){
+  const n=e&&e.name;
+  if(n==='NotAllowedError'||n==='SecurityError')return 'اجازهٔ دوربین داده نشد. از تنظیمات مرورگر اجازه بده و دوباره بزن.';
+  if(n==='NotFoundError'||n==='OverconstrainedError')return 'دوربینی پیدا نشد.';
+  if(n==='NotReadableError')return 'دوربین دست یه برنامهٔ دیگه‌ست؛ اون رو ببند و دوباره امتحان کن.';
+  return 'دوربین باز نشد.';
+}
+function showCam(on){$('#intro').hidden=on;$('#cam').hidden=!on;introOn=!on&&!TEST}
+
+$('#go').onclick=async()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){st(window.isSecureContext?'این مرورگر به دوربین دسترسی نمی‌ده؛ با کروم باز کن.':'برای دوربین، صفحه باید با https باز بشه.');return}
+  setupAR();resetTrack();stage.classList.remove('live');showCam(true);hint('در حال روشن کردن دوربین…');
+  try{await openCam('environment')}catch(e){showCam(false);st(camErr(e));return}
+  hint('یه لحظه، تشخیص دست داره آماده می‌شه…');
+  try{await initHands()}catch(e){hint('ابزار تشخیص دست بارگذاری نشد؛ اینترنت رو چک کن.');return}
+  hint('دستت رو جلوی دوربین بگیر');gen++;pump(gen);
+  navigator.mediaDevices.enumerateDevices().then(d=>{$('#flip').hidden=d.filter(x=>x.kind==='videoinput').length<2}).catch(()=>{});
+};
+$('#close').onclick=()=>{gen++;stopCam();resetTrack();showCam(false)};
+$('#flip').onclick=async()=>{
+  gen++;resetTrack();stage.classList.remove('live');
+  try{await openCam(facing==='environment'?'user':'environment')}catch(e){hint(camErr(e));return}
+  gen++;pump(gen);
+};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.rc');if(b){ringIdx=+b.dataset.i;renderChips();setPreview();setARRing();return}
+  const f=e.target.closest('[data-f]');if(f){fingerIdx=+f.dataset.f;renderFingers();FL.forEach(x=>x.reset())}
+});
+$('#sp').onclick=()=>{sizeMul=Math.min(1.35,sizeMul+.05)};
+$('#sm').onclick=()=>{sizeMul=Math.max(.75,sizeMul-.05)};
+
+let shotBlob=null,shotURL=null;
+$('#snap').onclick=()=>{
+  if(!W)return;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  if(mirror){x.translate(W,0);x.scale(-1,1)}
+  x.drawImage(bgC,0,0,W,H);x.drawImage(glC,0,0,W,H);
+  c.toBlob(b=>{if(!b)return;shotBlob=b;if(shotURL)URL.revokeObjectURL(shotURL);shotURL=URL.createObjectURL(b);$('#shotImg').src=shotURL;
+    let ok=false;try{ok=!!(navigator.canShare&&navigator.canShare({files:[new File([b],'ring.jpg',{type:'image/jpeg'})]}))}catch(e){}
+    $('#share').hidden=!ok;$('#shot').hidden=false},'image/jpeg',.92);
+};
+$('#save').onclick=()=>{const a=document.createElement('a');a.href=shotURL;a.download='ring-tryon.jpg';document.body.appendChild(a);a.click();a.remove()};
+$('#share').onclick=()=>{navigator.share({files:[new File([shotBlob],'ring-tryon.jpg',{type:'image/jpeg'})]}).catch(()=>{})};
+$('#shotX').onclick=()=>{$('#shot').hidden=true};
+
+/* ---------- start ---------- */
+if(TEST){
+  // ?test — a drawn hand that turns, to check the ring without a camera. ?test&a=180 holds one angle.
+  setupAR();showCam(true);resize(720,1280);stage.classList.add('live');hint('');
+  const fixed=Q.get('a'),BONES=[[0,1],[1,2],[2,3],[3,4],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[17,18],[18,19],[19,20]];
+  const draw=L=>{
+    const g=bgX.createLinearGradient(0,0,0,H);g.addColorStop(0,'#4a423a');g.addColorStop(1,'#1d1a17');bgX.fillStyle=g;bgX.fillRect(0,0,W,H);
+    const P=L.map(p=>[p.x*W,p.y*H]);bgX.fillStyle=bgX.strokeStyle='#c9977a';bgX.lineCap=bgX.lineJoin='round';
+    bgX.beginPath();[0,1,2,5,9,13,17].forEach((i,k)=>k?bgX.lineTo(P[i][0],P[i][1]):bgX.moveTo(P[i][0],P[i][1]));bgX.closePath();bgX.fill();bgX.lineWidth=50;bgX.stroke();
+    for(const [a,b] of BONES){bgX.lineWidth=a<5?44:a>=17?40:50;bgX.beginPath();bgX.moveTo(P[a][0],P[a][1]);bgX.lineTo(P[b][0],P[b][1]);bgX.stroke()}
+  };
+  (function loop(t){
+    const th=fixed!==null?+fixed*Math.PI/180:t*.0009,tl=fixed!==null?0:Math.sin(t*.0007)*.3;
+    const L=synth(th,tl,W,H,false);draw(L);handle(L,.95,t||1);arR.render(arS,arCam);requestAnimationFrame(loop);
+  })(0);
+}else{
+  initHands().then(()=>st('آماده‌ست؛ دوربین رو باز کن.')).catch(()=>st('ابزار تشخیص دست بارگذاری نشد؛ اینترنت رو چک کن و صفحه رو دوباره باز کن.'));
+}
+</script>
+</body>
+</html>
