@@ -152,14 +152,21 @@ function ringPose(I,Wd,joints,sign,zs,W,H,along){
   let ni=0,nw=0,sx=0,sc=0;
   for(const i of S){const a=ip(i),b=wp(i),ax=a[0]-ci[0],ay=a[1]-ci[1],bx=b[0]-cw[0],by=b[1]-cw[1];
     ni+=ax*ax+ay*ay;nw+=bx*bx+by*by;sx+=bx*ay-by*ax;sc+=bx*ax+by*ay}
-  const s=Math.sqrt(ni/(nw||1e-9)),th=Math.atan2(sx,sc),c=Math.cos(th),sn=Math.sin(th);
+  const th=Math.atan2(sx,sc),c=Math.cos(th),sn=Math.sin(th);
   const R=v=>[v[0]*c-v[1]*sn,v[0]*sn+v[1]*c,v[2]];
+  // scale (pixels per metre) measured around the ring's own finger: a phone held close makes the
+  // wrist look far bigger than the fingers, so one scale for the whole hand oversizes the ring
+  let li=0,lw=0;
+  for(const [p,q] of [[joints[0],joints[1]],[5,9],[9,13],[13,17],[joints[0],joints[0]===5?9:joints[0]-4],[joints[1],joints[1]+1]]){
+    if(p===q)continue;const d=sub(ip(p),ip(q)),e=R(sub(wp(p),wp(q)));li+=Math.hypot(d[0],d[1]);lw+=Math.hypot(e[0],e[1])}
+  const s=lw>1e-6?li/lw:Math.sqrt(ni/(nw||1e-9));
   const a=ip(joints[0]),b=ip(joints[1]),dz=R(sub(wp(joints[1]),wp(joints[0])))[2];
   const y=nrm([(b[0]-a[0])/s,(b[1]-a[1])/s,dz]);
   let l=R(sub(wp(5),wp(17)));l=nrm(sub(l,mul(y,dot(l,y))));
   const n0=nrm(crs(y,l)),z=mul(n0,sign),x=crs(y,z);
   const kn=(len(sub(wp(5),wp(9)))+len(sub(wp(9),wp(13)))+len(sub(wp(13),wp(17))))/3;   // knuckle spacing, metres
-  return {pos:add(a,mul(sub(b,a),along)),x,y,z,n0,s,kn};
+  const zr=Wd[joints[0]].z+(Wd[joints[1]].z-Wd[joints[0]].z)*along;                     // ring depth, metres
+  return {pos:add(a,mul(sub(b,a),along)),x,y,z,n0,s,kn,zr};
 }
 // back-of-hand guess from the image landmarks' own depth; only used to confirm the world axes
 function imgNormal(I,joints,W,H){
@@ -254,9 +261,9 @@ function ball(p,r,mat){const m=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),
 function onBand(obj,ang,grp){const p=new THREE.Group();p.rotation.y=ang;p.add(obj);grp.add(p)}
 
 function agateHead(R,mm){
-  const g=new THREE.Group(),h=new THREE.Group(),ax=.62,az=.84,base=.16,dome=.34;
-  h.rotation.x=Math.PI/2;h.position.z=R-.04;g.add(h);
-  const gal=new THREE.Mesh(new THREE.CylinderGeometry(1,.42,base,56),mm);gal.scale.set(ax+.09,1,az+.09);gal.position.y=base/2;h.add(gal);
+  const g=new THREE.Group(),h=new THREE.Group(),ax=.62,az=.84,base=.3,dome=.34;
+  h.rotation.x=Math.PI/2;h.position.z=R-.12;g.add(h);
+  const gal=new THREE.Mesh(new THREE.CylinderGeometry(1,.36,base,56,4),mm);gal.scale.set(ax+.09,1,az+.09);gal.position.y=base/2;h.add(gal);
   const wall=new THREE.Mesh(new THREE.CylinderGeometry(1,1,.1,64,1,true),mm);wall.scale.set(ax+.04,1,az+.04);wall.position.y=base+.05;h.add(wall);
   const lip=new THREE.Mesh(new THREE.TorusGeometry(1,.05,10,96),mm);lip.scale.set(ax+.04,az+.04,1);lip.rotation.x=Math.PI/2;lip.position.y=base+.1;h.add(lip);
   const st=new THREE.Mesh(new THREE.SphereGeometry(1,64,24,0,Math.PI*2,0,Math.PI/2),agateM());st.scale.set(ax,dome,az);st.position.y=base+.03;h.add(st);
@@ -338,28 +345,42 @@ let introOn=!TEST&&!Q.has('photo');
 
 /* ---------- AR ---------- */
 const video=$('#video'),bgC=$('#bg'),bgX=bgC.getContext('2d'),glC=$('#gl'),stage=$('#stage');
-let arR,arS,arCam,arG,arRing,shade,W=0,H=0;
+let arR,arS,arCam,arG,arRing,shade,W=0,H=0,FOC=1000;
+const occ2=[];
 function setupAR(){
   if(arR)return;
   arR=makeRenderer(glC,true);arR.setPixelRatio((devicePixelRatio||1)>1?1.5:1);
   arS=new THREE.Scene();arS.environment=envFor(arR);light(arS);
-  arCam=new THREE.OrthographicCamera(-1,1,1,-1,-4000,4000);
+  // a real perspective camera in metres, so a hand held close to the phone looks right
+  arCam=new THREE.PerspectiveCamera(60,1,.01,20);
   arG=new THREE.Group();arG.matrixAutoUpdate=false;arG.visible=false;arS.add(arG);
-  const occ=new THREE.Mesh(new THREE.CylinderGeometry(.965,.965,8,40),new THREE.MeshBasicMaterial({colorWrite:false}));occ.renderOrder=-1;arG.add(occ);
+  const om=new THREE.MeshBasicMaterial({colorWrite:false});
+  const occ=new THREE.Mesh(new THREE.CylinderGeometry(.965,.965,8,40),om);occ.renderOrder=-1;arG.add(occ);
+  // every other finger (and the thumb) also hides the ring when it is in front of it
+  const cg=new THREE.CylinderGeometry(1,1,1,16,1,true),sg=new THREE.SphereGeometry(1,16,10);
+  for(let i=0;i<15;i++){const c=new THREE.Mesh(cg,om),b=new THREE.Mesh(sg,om);c.renderOrder=b.renderOrder=-1;c.visible=b.visible=false;arS.add(c,b);occ2.push([c,b])}
   const sc=document.createElement('canvas');sc.width=4;sc.height=128;const sx=sc.getContext('2d'),gr=sx.createLinearGradient(0,0,0,128);
   gr.addColorStop(0,'#000');gr.addColorStop(.5,'#fff');gr.addColorStop(1,'#000');sx.fillStyle=gr;sx.fillRect(0,0,4,128);
   shade=new THREE.Mesh(new THREE.CylinderGeometry(1.006,1.006,1,48,1,true),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.45,alphaMap:new THREE.CanvasTexture(sc),depthWrite:false}));
   shade.renderOrder=1;arG.add(shade);setARRing();
 }
 function setARRing(){if(!arG)return;if(arRing){arG.remove(arRing);dispose(arRing)}arRing=buildRing(RINGS[ringIdx]);arG.add(arRing);shade.scale.y=RINGS[ringIdx].band.w*2.6}
-function resize(w,h){W=w;H=h;bgC.width=w;bgC.height=h;arR.setSize(w,h,false);arCam.left=-w/2;arCam.right=w/2;arCam.top=h/2;arCam.bottom=-h/2;arCam.updateProjectionMatrix()}
+function resize(w,h){
+  W=w;H=h;bgC.width=w;bgC.height=h;arR.setSize(w,h,false);
+  // phone cameras see about 62 degrees along the long side of the picture
+  const vf=h>=w?62:2*Math.atan(Math.tan(31*Math.PI/180)*h/w)*180/Math.PI;
+  arCam.fov=vf;arCam.aspect=w/h;arCam.updateProjectionMatrix();FOC=(h/2)/Math.tan(vf*Math.PI/360);
+}
+// picture point (pixels from the top-left) at a given distance in metres -> camera space
+const un=(px,py,D,o)=>o.set((px-W/2)/FOC*D,-(py-H/2)/FOC*D,-D);
 
 // Position follows the picture almost raw (any lag shows as the ring sliding on the finger);
 // only the 3D shape and the turn of the ring are smoothed.
 const FI=Array.from({length:42},()=>new OneEuro(2.5,40,1)),FW=Array.from({length:63},()=>new OneEuro(1.5,30,1));
 const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3(),PV=new THREE.Vector3();
-const qT=new THREE.Quaternion(),qS=new THREE.Quaternion();
-let seen=false,lastSeen=0,handS=0,flipN=0,rS=0;
+const qT=new THREE.Quaternion(),qS=new THREE.Quaternion(),OA=new THREE.Vector3(),OB=new THREE.Vector3(),OD=new THREE.Vector3();
+const DIG=[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]],DK=[.5,.44,.45,.42,.38];
+let seen=false,lastSeen=0,handS=0,flipN=0,sS=0;
 function handle(lm,wl,hv,t){
   if(!lm||!wl){if(seen&&t-lastSeen>350){resetTrack();hint('دستت رو جلوی دوربین بگیر')}return}
   if(!seen){seen=true;hint('')}
@@ -370,17 +391,26 @@ function handle(lm,wl,hv,t){
   const hs=hv>=0?1:-1;
   if(!handS)handS=hs;else if(hs!==handS&&Math.abs(hv)>.8){if(++flipN>12){handS=hs;flipN=0}}else flipN=0;
   const F=FINGERS[fingerIdx],P=ringPose(I,Wd,F.j,handS,1,W,H);
-  const r=F.k*P.kn*P.s;                                   // finger radius in pixels
-  rS=rS&&arG.visible?rS*.9+r*.1:r;
+  sS=sS&&arG.visible?sS*.85+P.s*.15:P.s;                 // pixels per metre at the ring
+  const D=FOC/sS,rm=F.k*P.kn*sizeMul;                    // distance to the ring and finger radius, metres
   VX.fromArray(P.x);VY.fromArray(P.y);VZ.fromArray(P.z);M.makeBasis(VX,VY,VZ);qT.setFromRotationMatrix(M);
   // small wobbles are damped, real turns of the hand are followed at once
   if(!arG.visible)qS.copy(qT);else qS.slerp(qT,Math.min(1,.35+qS.angleTo(qT)*3));
-  const s=rS*sizeMul;
-  M.compose(PV.set(P.pos[0],P.pos[1],0),qS,SC.set(s,s,s));
+  M.compose(un(P.pos[0]+W/2,H/2-P.pos[1],D,PV),qS,SC.set(rm,rm,rm));
   arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=true;
-  if(Q.has('debug'))window.__dbg={P,I,Wd,s,qS:qS.toArray(),arG,arS,arR,arCam,THREE,ringPose,render:()=>arR.render(arS,arCam)};
+  let n=0;
+  for(let d=0;d<5;d++)for(let k=0;k<3;k++){
+    const [c,b]=occ2[n++],a=DIG[d][k],e=DIG[d][k+1];
+    if(d===fingerIdx+1&&k===0){c.visible=b.visible=false;continue}
+    const rad=DK[d]*P.kn*(k===2?.8:.92);
+    un(I[a].x*W,I[a].y*H,D+Wd[a].z-P.zr,OA);un(I[e].x*W,I[e].y*H,D+Wd[e].z-P.zr,OB);
+    OD.subVectors(OB,OA);const L=OD.length();
+    c.position.copy(OA).addScaledVector(OD,.5);c.quaternion.setFromUnitVectors(UP,OD.normalize());c.scale.set(rad,L,rad);
+    b.position.copy(OB);b.scale.setScalar(rad);c.visible=b.visible=true;
+  }
+  if(Q.has('debug'))window.__dbg={P,I,Wd,D,rm,qS:qS.toArray(),arG,arS,arR,arCam,THREE,ringPose,render:()=>arR.render(arS,arCam)};
 }
-function resetTrack(){seen=false;handS=0;flipN=0;rS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false}
+function resetTrack(){seen=false;handS=0;flipN=0;sS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
 // match the ring's brightness to the room the camera sees
 const lc=document.createElement('canvas');lc.width=lc.height=12;const lx=lc.getContext('2d',{willReadFrequently:true});
 let lum=.4,fc=0;
