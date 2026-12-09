@@ -126,7 +126,8 @@ const RINGS=[
   {name:'تک‌نگین با هاله',metal:0xeaeaef,sw:'radial-gradient(circle at 35% 30%,#fff,#cfd6e6 50%,#8e97aa)',band:{w:.3,t:.18},head:'halo'},
   {name:'ردیف‌نگین رزگلد',metal:0xf1ad91,sw:'linear-gradient(135deg,#ffe1d4,#c98268 55%,#ffd2bf)',band:{w:.36,t:.18},head:'row'}
 ];
-const FINGERS=[{n:'اشاره',j:[5,6],r:.0090},{n:'وسط',j:[9,10],r:.0093},{n:'حلقه',j:[13,14],r:.0087},{n:'کوچک',j:[17,18],r:.0078}];
+// k: finger radius as a share of the average knuckle-to-knuckle spacing of the same hand
+const FINGERS=[{n:'اشاره',j:[5,6],k:.44},{n:'وسط',j:[9,10],k:.45},{n:'حلقه',j:[13,14],k:.42},{n:'کوچک',j:[17,18],k:.38}];
 let ringIdx=0,fingerIdx=2,sizeMul=1;
 
 /*POSE*/
@@ -145,9 +146,9 @@ function ringPose(I,Wd,joints,sign,zs,W,H,along){
   along=along||.4;
   const ip=i=>[(I[i].x-.5)*W,-(I[i].y-.5)*H,0];
   const wp=i=>[Wd[i].x,-Wd[i].y,-Wd[i].z*zs];
-  const S=[0,1,5,9,13,17];
+  const S=[0,1,2,5,6,9,10,13,14,17,18],m=S.length;
   let ci=[0,0],cw=[0,0];
-  for(const i of S){const a=ip(i),b=wp(i);ci[0]+=a[0]/6;ci[1]+=a[1]/6;cw[0]+=b[0]/6;cw[1]+=b[1]/6}
+  for(const i of S){const a=ip(i),b=wp(i);ci[0]+=a[0]/m;ci[1]+=a[1]/m;cw[0]+=b[0]/m;cw[1]+=b[1]/m}
   let ni=0,nw=0,sx=0,sc=0;
   for(const i of S){const a=ip(i),b=wp(i),ax=a[0]-ci[0],ay=a[1]-ci[1],bx=b[0]-cw[0],by=b[1]-cw[1];
     ni+=ax*ax+ay*ay;nw+=bx*bx+by*by;sx+=bx*ay-by*ax;sc+=bx*ax+by*ay}
@@ -157,7 +158,8 @@ function ringPose(I,Wd,joints,sign,zs,W,H,along){
   const y=nrm([(b[0]-a[0])/s,(b[1]-a[1])/s,dz]);
   let l=R(sub(wp(5),wp(17)));l=nrm(sub(l,mul(y,dot(l,y))));
   const n0=nrm(crs(y,l)),z=mul(n0,sign),x=crs(y,z);
-  return {pos:add(a,mul(sub(b,a),along)),x,y,z,n0,s};
+  const kn=(len(sub(wp(5),wp(9)))+len(sub(wp(9),wp(13)))+len(sub(wp(13),wp(17))))/3;   // knuckle spacing, metres
+  return {pos:add(a,mul(sub(b,a),along)),x,y,z,n0,s,kn};
 }
 // back-of-hand guess from the image landmarks' own depth; only used to confirm the world axes
 function imgNormal(I,joints,W,H){
@@ -331,7 +333,7 @@ function setPreview(){if(pvRing){holder.remove(pvRing);dispose(pvRing)}pvRing=bu
 setPreview();
 new ResizeObserver(()=>{const c=$('#pv'),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;pvR.setPixelRatio(Math.min(devicePixelRatio||1,2));pvR.setSize(w,h,false);pvC.aspect=w/h;pvC.updateProjectionMatrix()}).observe($('#pv'));
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let introOn=!TEST;
+let introOn=!TEST&&!Q.has('photo');
 (function spin(t){if(introOn){holder.rotation.y=still?.9:t*.00045+.9;pvR.render(pvS,pvC)}requestAnimationFrame(spin)})(0);
 
 /* ---------- AR ---------- */
@@ -352,10 +354,12 @@ function setupAR(){
 function setARRing(){if(!arG)return;if(arRing){arG.remove(arRing);dispose(arRing)}arRing=buildRing(RINGS[ringIdx]);arG.add(arRing);shade.scale.y=RINGS[ringIdx].band.w*2.6}
 function resize(w,h){W=w;H=h;bgC.width=w;bgC.height=h;arR.setSize(w,h,false);arCam.left=-w/2;arCam.right=w/2;arCam.top=h/2;arCam.bottom=-h/2;arCam.updateProjectionMatrix()}
 
-const FI=Array.from({length:42},()=>new OneEuro(1.5,10,1)),FW=Array.from({length:63},()=>new OneEuro(1.5,20,1));
+// Position follows the picture almost raw (any lag shows as the ring sliding on the finger);
+// only the 3D shape and the turn of the ring are smoothed.
+const FI=Array.from({length:42},()=>new OneEuro(2.5,40,1)),FW=Array.from({length:63},()=>new OneEuro(1.5,30,1));
 const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3(),PV=new THREE.Vector3();
 const qT=new THREE.Quaternion(),qS=new THREE.Quaternion();
-let seen=false,lastSeen=0,handS=0,flipN=0,zs=1,zv=0,sS=0;
+let seen=false,lastSeen=0,handS=0,flipN=0,rS=0;
 function handle(lm,wl,hv,t){
   if(!lm||!wl){if(seen&&t-lastSeen>350){resetTrack();hint('دستت رو جلوی دوربین بگیر')}return}
   if(!seen){seen=true;hint('')}
@@ -365,18 +369,17 @@ function handle(lm,wl,hv,t){
   // left/right hand: decide once, change only after a dozen confident frames say otherwise
   const hs=hv>=0?1:-1;
   if(!handS)handS=hs;else if(hs!==handS&&Math.abs(hv)>.8){if(++flipN>12){handS=hs;flipN=0}}else flipN=0;
-  const j=FINGERS[fingerIdx].j,P=ringPose(I,Wd,j,handS,zs,W,H);
-  const nI=imgNormal(I,j,W,H);
-  if(Math.hypot(P.n0[0],P.n0[1])>.6){zv=zv*.97+nI[0]*P.n0[0]+nI[1]*P.n0[1];if(zv<-4){zs=-zs;zv=0}}
-  sS=sS?sS*.9+P.s*.1:P.s;
+  const F=FINGERS[fingerIdx],P=ringPose(I,Wd,F.j,handS,1,W,H);
+  const r=F.k*P.kn*P.s;                                   // finger radius in pixels
+  rS=rS&&arG.visible?rS*.9+r*.1:r;
   VX.fromArray(P.x);VY.fromArray(P.y);VZ.fromArray(P.z);M.makeBasis(VX,VY,VZ);qT.setFromRotationMatrix(M);
-  // small wobbles are damped hard, real turns of the hand are followed at once
-  if(!arG.visible)qS.copy(qT);else qS.slerp(qT,Math.min(1,.2+qS.angleTo(qT)*2.4));
-  const s=FINGERS[fingerIdx].r*sS*sizeMul;
+  // small wobbles are damped, real turns of the hand are followed at once
+  if(!arG.visible)qS.copy(qT);else qS.slerp(qT,Math.min(1,.35+qS.angleTo(qT)*3));
+  const s=rS*sizeMul;
   M.compose(PV.set(P.pos[0],P.pos[1],0),qS,SC.set(s,s,s));
   arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=true;
 }
-function resetTrack(){seen=false;handS=0;flipN=0;sS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false}
+function resetTrack(){seen=false;handS=0;flipN=0;rS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false}
 // match the ring's brightness to the room the camera sees
 const lc=document.createElement('canvas');lc.width=lc.height=12;const lx=lc.getContext('2d',{willReadFrequently:true});
 let lum=.4,fc=0;
@@ -432,7 +435,7 @@ function camErr(e){
   if(n==='NotReadableError')return 'دوربین دست یه برنامهٔ دیگه‌ست؛ اون رو ببند و دوباره امتحان کن.';
   return 'دوربین باز نشد.';
 }
-function showCam(on){$('#intro').hidden=on;$('#cam').hidden=!on;introOn=!on&&!TEST}
+function showCam(on){$('#intro').hidden=on;$('#cam').hidden=!on;introOn=!on&&!TEST&&!Q.has('photo')}
 
 $('#go').onclick=async()=>{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){st(window.isSecureContext?'این مرورگر به دوربین دسترسی نمی‌ده؛ با کروم باز کن.':'برای دوربین، صفحه باید با https باز بشه.');return}
@@ -485,6 +488,18 @@ if(TEST){
     const th=fixed!==null?+fixed*Math.PI/180:t*.0009,tl=fixed!==null?0:Math.sin(t*.0007)*.3;
     const S=synth(th,tl,W,H,false);draw(S.I);handle(S.I,S.Wd,.95,t||1);arR.render(arS,arCam);requestAnimationFrame(loop);
   })(0);
+}else if(Q.has('photo')){
+  // ?photo / ?photo=palm, optional &rot=deg — the ring on a real hand photo, to check fit and placement
+  setupAR();showCam(true);stage.classList.add('live');hint('در حال بارگذاری عکس…');
+  (async()=>{
+    const title=Q.get('photo')==='palm'?'File:Palm, fingers.jpg':'File:Hand, fingers - back.jpg';
+    const j=await (await fetch('https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url&iiurlwidth=960&format=json&origin=*&titles='+encodeURIComponent(title))).json();
+    const bmp=await createImageBitmap(await (await fetch(Object.values(j.query.pages)[0].imageinfo[0].thumburl)).blob());
+    const rad=(+(Q.get('rot')||0))*Math.PI/180,c=document.createElement('canvas');
+    c.width=Math.round(Math.abs(bmp.width*Math.cos(rad))+Math.abs(bmp.height*Math.sin(rad)));c.height=Math.round(Math.abs(bmp.width*Math.sin(rad))+Math.abs(bmp.height*Math.cos(rad)));
+    const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rad);x.drawImage(bmp,-bmp.width/2,-bmp.height/2);
+    const h=await initHands();h.setOptions({staticImageMode:true});await h.send({image:c});hint('');
+  })().catch(e=>hint('خطا: '+e.message));
 }else{
   initHands().then(()=>st('آماده‌ست؛ دوربین رو باز کن.')).catch(()=>st('ابزار تشخیص دست بارگذاری نشد؛ اینترنت رو چک کن و صفحه رو دوباره باز کن.'));
 }
