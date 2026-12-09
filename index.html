@@ -384,8 +384,11 @@ function resetPose(){FY.forEach(f=>f.reset());FZ.forEach(f=>f.reset());FS.reset(
 const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3(),PV=new THREE.Vector3();
 const qT=new THREE.Quaternion(),qS=new THREE.Quaternion(),OA=new THREE.Vector3(),OB=new THREE.Vector3(),OD=new THREE.Vector3();
 const DIG=[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]],DK=[.55,.5,.5,.48,.43];
-let seen=false,lastSeen=0,handS=0,flipN=0,hid=false;
+let seen=false,lastSeen=0,handS=0,flipN=0,hid=false,knS=0;
 function handle(lm,wl,hv,t){
+  // ignore small hands far in the background (someone else across the table)
+  if(lm){let x0=1,x1=0,y0=1,y1=0;for(const p of lm){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y)}
+    if(Math.max((x1-x0)*W,(y1-y0)*H)<.2*Math.min(W,H))lm=null}
   if(!lm||!wl){if(seen&&t-lastSeen>350){resetTrack();hint('دستت رو جلوی دوربین بگیر')}return}
   if(!seen){seen=true;hint('')}
   lastSeen=t;
@@ -395,14 +398,18 @@ function handle(lm,wl,hv,t){
   const hs=hv>=0?1:-1;
   if(!handS)handS=hs;else if(hs!==handS&&Math.abs(hv)>.8){if(++flipN>12){handS=hs;flipN=0;resetPose()}}else flipN=0;
   const F=FINGERS[fingerIdx],P=ringPose(I,Wd,F.j,handS,1,W,H);
-  const sm=Math.exp(FS.f(Math.log(P.s),t)),kn=FK.f(P.kn,t);   // pixels per metre at the ring; hand size
+  // the hand's size is learnt only while it is open and facing the camera: a fist or a side view gives wrong numbers
+  const L3=(i,j)=>Math.hypot(Wd[i].x-Wd[j].x,Wd[i].y-Wd[j].y,Wd[i].z-Wd[j].z);
+  const open=[[5,8],[9,12],[13,16],[17,20]].every(([a,b])=>L3(a,b)/(L3(a,a+1)+L3(a+1,a+2)+L3(a+2,b))>.8);
+  const lat=[Wd[5].x-Wd[17].x,Wd[5].y-Wd[17].y,Wd[5].z-Wd[17].z],edge=Math.abs(lat[2])/(len(lat)||1);
+  if(!knS||(open&&edge<.5))knS=FK.f(Math.min(.024,Math.max(.016,P.kn)),t);
+  const sm=Math.exp(FS.f(Math.log(P.s),t)),kn=knS;   // pixels per metre at the ring; hand size
   const D=FOC/sm,rm=F.k*kn*sizeMul;                      // distance to the ring and finger radius, metres
   const yv=nrm(P.y.map((v,i)=>FY[i].f(v,t)));let zv=P.z.map((v,i)=>FZ[i].f(v,t));zv=nrm(sub(zv,mul(yv,dot(zv,yv))));
   VX.fromArray(crs(yv,zv));VY.fromArray(yv);VZ.fromArray(zv);M.makeBasis(VX,VY,VZ);qS.setFromRotationMatrix(M);
   M.compose(un(P.pos[0]+W/2,H/2-P.pos[1],D,PV),qS,SC.set(rm,rm,rm));
   // hand seen edge-on with the ring's finger tucked behind the others: in real life it is out of sight
   const sel=F.j[0],front=Math.min(...[5,9,13,17].filter(i=>i!==sel).map(i=>Wd[i].z)),behind=(Wd[sel].z-front)/P.kn;
-  const lat=[Wd[5].x-Wd[17].x,Wd[5].y-Wd[17].y,Wd[5].z-Wd[17].z],edge=Math.abs(lat[2])/(len(lat)||1);
   if(!hid&&edge>.7&&behind>1.1)hid=true;else if(hid&&(edge<.55||behind<.8))hid=false;
   arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=!hid;
   let n=0;
@@ -417,7 +424,7 @@ function handle(lm,wl,hv,t){
   }
   if(Q.has('debug'))window.__dbg={P,I,Wd,D,rm,qS:qS.toArray(),arG,arS,arR,arCam,THREE,ringPose,render:()=>arR.render(arS,arCam)};
 }
-function resetTrack(){seen=false;handS=0;flipN=0;hid=false;resetPose();FK.reset();FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
+function resetTrack(){seen=false;handS=0;flipN=0;hid=false;knS=0;resetPose();FK.reset();FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
 // match the ring's brightness to the room the camera sees
 const lc=document.createElement('canvas');lc.width=lc.height=12;const lx=lc.getContext('2d',{willReadFrequently:true});
 let lum=.4,fc=0;
