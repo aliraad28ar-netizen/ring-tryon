@@ -116,7 +116,6 @@ h1{font-size:clamp(28px,7vw,42px);line-height:1.15;font-weight:800;text-wrap:bal
 <script defer src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
 <script type="module">
 import * as THREE from 'three';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
 const $=s=>document.querySelector(s);
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4';
@@ -138,19 +137,33 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const len=a=>Math.hypot(a[0],a[1],a[2]);
 const nrm=a=>{const l=len(a)||1;return [a[0]/l,a[1]/l,a[2]/l]};
-// L: 21 MediaPipe landmarks (normalized). Output in renderer space: pixels, Y up, Z toward camera.
-// y = along the finger, z = back-of-hand side (where the stone sits), x = y × z.
-function ringPose(L,joints,sign,W,H,along){
+// I: image landmarks (normalized). Wd: world landmarks in metres (MediaPipe axes: x right, y down, z away).
+// Output in renderer space: pixels, Y up, Z toward camera. y = along the finger, z = back of the hand
+// (where the stone sits), x = y × z. The 3D shape comes from the world landmarks (steadier depth);
+// the 2D position and direction come from the image landmarks, so the ring lines up with the finger on screen.
+function ringPose(I,Wd,joints,sign,zs,W,H,along){
   along=along||.4;
-  const p=i=>[(L[i].x-.5)*W,-(L[i].y-.5)*H,-L[i].z*W];
-  const a=p(joints[0]),b=p(joints[1]);
-  const y=nrm(sub(b,a));
-  let l=sub(p(5),p(17));l=nrm(sub(l,mul(y,dot(l,y))));
-  const z=mul(nrm(crs(y,l)),sign);
-  const x=crs(y,z);
-  const pos=add(a,mul(sub(b,a),along));
-  const ppm=Math.max(len(sub(p(5),p(17)))/.06,len(sub(p(0),p(9)))/.1);
-  return {pos,x,y,z,ppm};
+  const ip=i=>[(I[i].x-.5)*W,-(I[i].y-.5)*H,0];
+  const wp=i=>[Wd[i].x,-Wd[i].y,-Wd[i].z*zs];
+  const S=[0,1,5,9,13,17];
+  let ci=[0,0],cw=[0,0];
+  for(const i of S){const a=ip(i),b=wp(i);ci[0]+=a[0]/6;ci[1]+=a[1]/6;cw[0]+=b[0]/6;cw[1]+=b[1]/6}
+  let ni=0,nw=0,sx=0,sc=0;
+  for(const i of S){const a=ip(i),b=wp(i),ax=a[0]-ci[0],ay=a[1]-ci[1],bx=b[0]-cw[0],by=b[1]-cw[1];
+    ni+=ax*ax+ay*ay;nw+=bx*bx+by*by;sx+=bx*ay-by*ax;sc+=bx*ax+by*ay}
+  const s=Math.sqrt(ni/(nw||1e-9)),th=Math.atan2(sx,sc),c=Math.cos(th),sn=Math.sin(th);
+  const R=v=>[v[0]*c-v[1]*sn,v[0]*sn+v[1]*c,v[2]];
+  const a=ip(joints[0]),b=ip(joints[1]),dz=R(sub(wp(joints[1]),wp(joints[0])))[2];
+  const y=nrm([(b[0]-a[0])/s,(b[1]-a[1])/s,dz]);
+  let l=R(sub(wp(5),wp(17)));l=nrm(sub(l,mul(y,dot(l,y))));
+  const n0=nrm(crs(y,l)),z=mul(n0,sign),x=crs(y,z);
+  return {pos:add(a,mul(sub(b,a),along)),x,y,z,n0,s};
+}
+// back-of-hand guess from the image landmarks' own depth; only used to confirm the world axes
+function imgNormal(I,joints,W,H){
+  const p=i=>[(I[i].x-.5)*W,-(I[i].y-.5)*H,-I[i].z*W];
+  const y=nrm(sub(p(joints[1]),p(joints[0])));let l=sub(p(5),p(17));l=nrm(sub(l,mul(y,dot(l,y))));
+  return nrm(crs(y,l));
 }
 /*/POSE*/
 
@@ -158,14 +171,15 @@ function ringPose(L,joints,sign,W,H,along){
 // A right hand, palm toward the camera, in image coords (mm; x right, y up, z away from camera).
 const BASE=[[0,0,0],[25,20,-6],[44,40,-16],[55,60,-22],[62,78,-24],[28,90,0],[32,128,-2],[34,152,-6],[35,172,-10],[8,95,0],[8,138,-2],[8,166,-6],[8,190,-10],[-12,90,0],[-15,128,-2],[-17,153,-6],[-18,174,-10],[-30,80,0],[-35,106,-2],[-38,124,-5],[-40,140,-8]];
 function synth(th,tilt,W,H,mirrorX){
-  const s=3.2,cx=W*.5,cy=H*.6;
-  return BASE.map(([x,y,z])=>{
+  const s=3.2,cx=W*.5,cy=H*.56,I=[],Wd=[];
+  for(let [x,y,z] of BASE){
     if(mirrorX)x=-x;
     y-=95;
     const X=x*Math.cos(th)+z*Math.sin(th),Z=-x*Math.sin(th)+z*Math.cos(th);
     const Y2=y*Math.cos(tilt)-Z*Math.sin(tilt),Z2=y*Math.sin(tilt)+Z*Math.cos(tilt);
-    return {x:(cx+X*s)/W,y:(cy-Y2*s)/H,z:Z2*s/W};
-  });
+    I.push({x:(cx+X*s)/W,y:(cy-Y2*s)/H,z:Z2*s/W});Wd.push({x:X/1000,y:-Y2/1000,z:Z2/1000});
+  }
+  return {I,Wd};
 }
 /*/SYNTH*/
 
@@ -184,17 +198,37 @@ class OneEuro{
 /* ---------- ring geometry (unit = finger radius) ---------- */
 const UP=new THREE.Vector3(0,1,0);
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
-function metal(c){return new THREE.MeshPhysicalMaterial({color:c,metalness:1,roughness:.16,clearcoat:.35,clearcoatRoughness:.08,envMapIntensity:1.35,side:THREE.DoubleSide})}
-function gemM(){return new THREE.MeshPhysicalMaterial({color:0xffffff,metalness:1,roughness:.03,flatShading:true,iridescence:1,iridescenceIOR:1.4,iridescenceThicknessRange:[150,650],envMapIntensity:2.6})}
-function agateM(){
-  const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d'),im=x.createImageData(256,256),d=im.data;
-  for(let j=0;j<256;j++)for(let i=0;i<256;i++){
-    const u=i/256*Math.PI*2,w=j+9*Math.sin(u*3+j*.03)+5*Math.sin(u*7+1.1);
-    const b=Math.min(1,Math.max(0,(Math.sin(w*.21)+.6*Math.sin(w*.067+1.3)+1.6)/3.2));
-    const k=(j*256+i)*4;d[k]=95+150*b;d[k+1]=8+70*b*b;d[k+2]=12+40*b*b;d[k+3]=255;
+function metal(c,extra){return new THREE.MeshPhysicalMaterial(Object.assign({color:c,metalness:1,roughness:.2,clearcoat:.3,clearcoatRoughness:.1,envMapIntensity:1.2,side:THREE.DoubleSide},extra||{}))}
+function gemM(){return new THREE.MeshPhysicalMaterial({color:0xffffff,metalness:1,roughness:.02,flatShading:true,iridescence:1,iridescenceIOR:1.4,iridescenceThicknessRange:[150,650],envMapIntensity:2.2})}
+// hand-engraved scrolls with darkened (oxidised) lines, as on Iranian silver agate rings
+let engraveTex=null;
+function engraved(){
+  if(engraveTex)return engraveTex;
+  const c=document.createElement('canvas');c.width=1024;c.height=128;const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,1024,128);x.strokeStyle='#3b3936';x.lineCap='round';x.lineWidth=3.2;
+  for(let k=0;k<26;k++){const o=k*1024/26+20;
+    x.beginPath();x.moveTo(o-19,64);x.bezierCurveTo(o-11,38,o+12,40,o+5,57);x.bezierCurveTo(o+1,66,o-8,60,o-4,53);x.stroke();
+    x.beginPath();x.moveTo(o-19,64);x.bezierCurveTo(o-11,90,o+12,88,o+5,71);x.bezierCurveTo(o+1,62,o-8,68,o-4,75);x.stroke();
+    x.beginPath();x.arc(o+16,64,2.6,0,Math.PI*2);x.fillStyle='#3b3936';x.fill();
   }
-  x.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;
-  return new THREE.MeshPhysicalMaterial({map:t,roughness:.07,metalness:0,clearcoat:1,clearcoatRoughness:.02,ior:1.54,envMapIntensity:1.4});
+  x.lineWidth=2.2;x.beginPath();x.moveTo(0,36);x.lineTo(1024,36);x.moveTo(0,92);x.lineTo(1024,92);x.stroke();
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.offset.y=.5;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+  return engraveTex=t;
+}
+function agateM(){
+  const N=512,c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d'),im=x.createImageData(N,N),d=im.data;
+  for(let j=0;j<N;j++){const r=j/N;
+    for(let i=0;i<N;i++){const u=i/N*Math.PI*2;
+      const w=r*58+2.3*Math.sin(u*3+r*9)+1.3*Math.sin(u*5+1.7+r*4)+.5*Math.sin(u*11+r*20);
+      const band=.5+.5*Math.sin(w),fine=.5+.5*Math.sin(w*4.3+1),glow=1-r*.75;
+      let R=.4+.4*glow+.12*band,G=.035+.15*glow*glow+.06*band*band,B=.045+.05*glow+.03*band;
+      if(fine>.94){R+=.1;G+=.07;B+=.05}
+      const n=(Math.sin(i*12.9898+j*78.233)*43758.5453)%1*.03;
+      const k=(j*N+i)*4;d[k]=Math.min(255,(R+n)*255);d[k+1]=Math.min(255,(G+n*.4)*255);d[k+2]=Math.min(255,(B+n*.3)*255);d[k+3]=255;
+    }}
+  x.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.anisotropy=4;
+  // a little emission stands in for light passing through the translucent stone
+  return new THREE.MeshPhysicalMaterial({map:t,emissive:0xffffff,emissiveMap:t,emissiveIntensity:.16,roughness:.05,metalness:0,clearcoat:1,clearcoatRoughness:.02,ior:1.54,envMapIntensity:1.3});
 }
 function band(w,t,mat){
   const pts=[],N=56;
@@ -257,17 +291,27 @@ function rowHead(R,mm,gm){
 }
 function buildRing(def){
   const g=new THREE.Group(),mm=metal(def.metal),gm=gemM(),R=1+def.band.t;
-  g.add(band(def.band.w,def.band.t,mm));
+  const bm=def.head==='agate'?metal(def.metal,{map:engraved(),bumpMap:engraved(),bumpScale:2}):mm;
+  g.add(band(def.band.w,def.band.t,bm));
   g.add(def.head==='agate'?agateHead(R,mm):def.head==='halo'?haloHead(R,mm,gm):rowHead(R,mm,gm));
   g.traverse(o=>{if(o.isMesh)o.renderOrder=2});
   return g;
 }
-function dispose(o){o.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.map&&m.material.map.dispose();m.material.dispose()}})}
+function dispose(o){o.traverse(m=>{if(m.isMesh){m.geometry.dispose();if(m.material.map&&m.material.map!==engraveTex)m.material.map.dispose();m.material.dispose()}})}
 function makeRenderer(canvas,keep){
   const r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,preserveDrawingBuffer:!!keep});
   r.toneMapping=THREE.NeutralToneMapping;r.toneMappingExposure=1.05;r.setClearColor(0x000000,0);return r;
 }
-function envFor(r){const pm=new THREE.PMREMGenerator(r),t=pm.fromScene(new RoomEnvironment(),.04).texture;pm.dispose();return t}
+// jewellery-studio lighting: a dim graded room with a few strong softboxes, so metal and stones get crisp highlights
+function envFor(r){
+  const sc=new THREE.Scene(),g=new THREE.SphereGeometry(20,48,24),pa=g.attributes.position,col=[];
+  for(let i=0;i<pa.count;i++){const y=pa.getY(i)/20,k=.13+.38*Math.max(0,y)**1.5;col.push(k,k*.985,k*.96)}
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  sc.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide})));
+  const pan=(w,h,p,k)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(k,k,k*.97),side:THREE.DoubleSide}));m.position.set(p[0],p[1],p[2]);m.lookAt(0,0,0);sc.add(m)};
+  pan(9,2.6,[0,10,5],5);pan(2.2,9,[-10,2,4],3.5);pan(2.2,9,[10,3,-3],3.5);pan(1.4,1.4,[5,6,9],12);pan(7,1.2,[0,-9,6],1.4);pan(3.5,3.5,[-5,5,-10],2.5);
+  const pm=new THREE.PMREMGenerator(r),t=pm.fromScene(sc,.025).texture;pm.dispose();return t;
+}
 function light(s){const d=new THREE.DirectionalLight(0xffffff,1.6);d.position.set(.4,1,.8);s.add(d)}
 
 /* ---------- UI: chips ---------- */
@@ -308,23 +352,39 @@ function setupAR(){
 function setARRing(){if(!arG)return;if(arRing){arG.remove(arRing);dispose(arRing)}arRing=buildRing(RINGS[ringIdx]);arG.add(arRing);shade.scale.y=RINGS[ringIdx].band.w*2.6}
 function resize(w,h){W=w;H=h;bgC.width=w;bgC.height=h;arR.setSize(w,h,false);arCam.left=-w/2;arCam.right=w/2;arCam.top=h/2;arCam.bottom=-h/2;arCam.updateProjectionMatrix()}
 
-const FL=Array.from({length:63},()=>new OneEuro(1.2,18,1));
-const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3();
-let seen=false,lastSeen=0,vote=0,ppmS=0;
-function handle(lm,hv,t){
-  if(!lm){if(seen&&t-lastSeen>350){seen=false;arG.visible=false;FL.forEach(f=>f.reset());vote=0;ppmS=0;hint('دستت رو جلوی دوربین بگیر')}return}
+const FI=Array.from({length:42},()=>new OneEuro(1.5,10,1)),FW=Array.from({length:63},()=>new OneEuro(1.5,20,1));
+const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3(),PV=new THREE.Vector3();
+const qT=new THREE.Quaternion(),qS=new THREE.Quaternion();
+let seen=false,lastSeen=0,handS=0,flipN=0,zs=1,zv=0,sS=0;
+function handle(lm,wl,hv,t){
+  if(!lm||!wl){if(seen&&t-lastSeen>350){resetTrack();hint('دستت رو جلوی دوربین بگیر')}return}
   if(!seen){seen=true;hint('')}
   lastSeen=t;
-  const L=lm.map((p,i)=>({x:FL[i*3].f(p.x,t),y:FL[i*3+1].f(p.y,t),z:FL[i*3+2].f(p.z,t)}));
-  vote=vote===0?(hv>=0?1:-1):vote*.88+hv*.12;
-  const P=ringPose(L,FINGERS[fingerIdx].j,vote>=0?1:-1,W,H);
-  ppmS=ppmS?ppmS*.85+P.ppm*.15:P.ppm;
-  const s=FINGERS[fingerIdx].r*ppmS*sizeMul;
-  VX.fromArray(P.x);VY.fromArray(P.y);VZ.fromArray(P.z);
-  M.makeBasis(VX,VY,VZ).scale(SC.set(s,s,s)).setPosition(P.pos[0],P.pos[1],P.pos[2]);
+  const I=lm.map((p,i)=>({x:FI[i*2].f(p.x,t),y:FI[i*2+1].f(p.y,t),z:p.z}));
+  const Wd=wl.map((p,i)=>({x:FW[i*3].f(p.x,t),y:FW[i*3+1].f(p.y,t),z:FW[i*3+2].f(p.z,t)}));
+  // left/right hand: decide once, change only after a dozen confident frames say otherwise
+  const hs=hv>=0?1:-1;
+  if(!handS)handS=hs;else if(hs!==handS&&Math.abs(hv)>.8){if(++flipN>12){handS=hs;flipN=0}}else flipN=0;
+  const j=FINGERS[fingerIdx].j,P=ringPose(I,Wd,j,handS,zs,W,H);
+  const nI=imgNormal(I,j,W,H);
+  if(Math.hypot(P.n0[0],P.n0[1])>.6){zv=zv*.97+nI[0]*P.n0[0]+nI[1]*P.n0[1];if(zv<-4){zs=-zs;zv=0}}
+  sS=sS?sS*.9+P.s*.1:P.s;
+  VX.fromArray(P.x);VY.fromArray(P.y);VZ.fromArray(P.z);M.makeBasis(VX,VY,VZ);qT.setFromRotationMatrix(M);
+  // small wobbles are damped hard, real turns of the hand are followed at once
+  if(!arG.visible)qS.copy(qT);else qS.slerp(qT,Math.min(1,.2+qS.angleTo(qT)*2.4));
+  const s=FINGERS[fingerIdx].r*sS*sizeMul;
+  M.compose(PV.set(P.pos[0],P.pos[1],0),qS,SC.set(s,s,s));
   arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=true;
 }
-function resetTrack(){seen=false;vote=0;ppmS=0;FL.forEach(f=>f.reset());if(arG)arG.visible=false}
+function resetTrack(){seen=false;handS=0;flipN=0;sS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false}
+// match the ring's brightness to the room the camera sees
+const lc=document.createElement('canvas');lc.width=lc.height=12;const lx=lc.getContext('2d',{willReadFrequently:true});
+let lum=.4,fc=0;
+function senseLight(im){
+  if(fc++%8)return;
+  try{lx.drawImage(im,0,0,12,12);const d=lx.getImageData(0,0,12,12).data;let s=0;for(let i=0;i<d.length;i+=4)s+=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
+    lum=lum*.75+s/(144*255)*.25;arS.environmentIntensity=.5+lum*1.5}catch(e){}
+}
 
 let hands=null,handsP=null;
 function initHands(){
@@ -342,9 +402,10 @@ function onResults(r){
   const im=r.image,w=im.width||im.videoWidth,h=im.height||im.videoHeight;if(!w||!h)return;
   if(w!==W||h!==H)resize(w,h);
   bgX.drawImage(im,0,0,w,h);stage.classList.add('live');
-  const lm=r.multiHandLandmarks&&r.multiHandLandmarks[0],hd=r.multiHandedness&&r.multiHandedness[0];
+  const lm=r.multiHandLandmarks&&r.multiHandLandmarks[0],wl=r.multiHandWorldLandmarks&&r.multiHandWorldLandmarks[0],hd=r.multiHandedness&&r.multiHandedness[0];
+  senseLight(im);
   // MediaPipe labels hands as if the picture were mirrored; we send the raw picture, so "Left" is a right hand.
-  handle(lm||null,hd?(hd.label==='Left'?1:-1)*(hd.score||1):0,performance.now());
+  handle(lm||null,wl||null,hd?(hd.label==='Left'?1:-1)*(hd.score||1):0,performance.now());
   arR.render(arS,arCam);
 }
 let gen=0,sending=false;
@@ -390,7 +451,7 @@ $('#flip').onclick=async()=>{
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('.rc');if(b){ringIdx=+b.dataset.i;renderChips();setPreview();setARRing();return}
-  const f=e.target.closest('[data-f]');if(f){fingerIdx=+f.dataset.f;renderFingers();FL.forEach(x=>x.reset())}
+  const f=e.target.closest('[data-f]');if(f){fingerIdx=+f.dataset.f;renderFingers();if(arG)arG.visible=false}
 });
 $('#sp').onclick=()=>{sizeMul=Math.min(1.35,sizeMul+.05)};
 $('#sm').onclick=()=>{sizeMul=Math.max(.75,sizeMul-.05)};
@@ -422,7 +483,7 @@ if(TEST){
   };
   (function loop(t){
     const th=fixed!==null?+fixed*Math.PI/180:t*.0009,tl=fixed!==null?0:Math.sin(t*.0007)*.3;
-    const L=synth(th,tl,W,H,false);draw(L);handle(L,.95,t||1);arR.render(arS,arCam);requestAnimationFrame(loop);
+    const S=synth(th,tl,W,H,false);draw(S.I);handle(S.I,S.Wd,.95,t||1);arR.render(arS,arCam);requestAnimationFrame(loop);
   })(0);
 }else{
   initHands().then(()=>st('آماده‌ست؛ دوربین رو باز کن.')).catch(()=>st('ابزار تشخیص دست بارگذاری نشد؛ اینترنت رو چک کن و صفحه رو دوباره باز کن.'));
