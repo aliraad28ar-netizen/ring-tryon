@@ -380,7 +380,7 @@ const FI=Array.from({length:42},()=>new OneEuro(2.5,40,1)),FW=Array.from({length
 const M=new THREE.Matrix4(),VX=new THREE.Vector3(),VY=new THREE.Vector3(),VZ=new THREE.Vector3(),SC=new THREE.Vector3(),PV=new THREE.Vector3();
 const qT=new THREE.Quaternion(),qS=new THREE.Quaternion(),OA=new THREE.Vector3(),OB=new THREE.Vector3(),OD=new THREE.Vector3();
 const DIG=[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]],DK=[.55,.5,.5,.48,.43];
-let seen=false,lastSeen=0,handS=0,flipN=0,sS=0;
+let seen=false,lastSeen=0,handS=0,flipN=0,sS=0,hid=false;
 function handle(lm,wl,hv,t){
   if(!lm||!wl){if(seen&&t-lastSeen>350){resetTrack();hint('دستت رو جلوی دوربین بگیر')}return}
   if(!seen){seen=true;hint('')}
@@ -397,7 +397,11 @@ function handle(lm,wl,hv,t){
   // small wobbles are damped, real turns of the hand are followed at once
   if(!arG.visible)qS.copy(qT);else qS.slerp(qT,Math.min(1,.35+qS.angleTo(qT)*3));
   M.compose(un(P.pos[0]+W/2,H/2-P.pos[1],D,PV),qS,SC.set(rm,rm,rm));
-  arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=true;
+  // hand seen edge-on with the ring's finger tucked behind the others: in real life it is out of sight
+  const sel=F.j[0],front=Math.min(...[5,9,13,17].filter(i=>i!==sel).map(i=>Wd[i].z)),behind=(Wd[sel].z-front)/P.kn;
+  const lat=[Wd[5].x-Wd[17].x,Wd[5].y-Wd[17].y,Wd[5].z-Wd[17].z],edge=Math.abs(lat[2])/(len(lat)||1);
+  if(!hid&&edge>.7&&behind>1.1)hid=true;else if(hid&&(edge<.55||behind<.8))hid=false;
+  arG.matrix.copy(M);arG.matrixWorldNeedsUpdate=true;arG.visible=!hid;
   let n=0;
   for(let d=0;d<5;d++)for(let k=0;k<3;k++){
     const [c,b]=occ2[n++],a=DIG[d][k],e=DIG[d][k+1];
@@ -410,7 +414,7 @@ function handle(lm,wl,hv,t){
   }
   if(Q.has('debug'))window.__dbg={P,I,Wd,D,rm,qS:qS.toArray(),arG,arS,arR,arCam,THREE,ringPose,render:()=>arR.render(arS,arCam)};
 }
-function resetTrack(){seen=false;handS=0;flipN=0;sS=0;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
+function resetTrack(){seen=false;handS=0;flipN=0;sS=0;hid=false;FI.forEach(f=>f.reset());FW.forEach(f=>f.reset());if(arG)arG.visible=false;for(const [c,b] of occ2)c.visible=b.visible=false}
 // match the ring's brightness to the room the camera sees
 const lc=document.createElement('canvas');lc.width=lc.height=12;const lx=lc.getContext('2d',{willReadFrequently:true});
 let lum=.4,fc=0;
